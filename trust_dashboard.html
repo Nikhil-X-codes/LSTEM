@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IoT Trust Score Explorer</title>
+<meta name="claude:search" content="An interactive explorer for an IoT intrusion-detection trust model. Adjust the four trust component weights, adaptive network context and a flagging threshold, and watch 14 devices re-rank on a dot strip chart with compromised devices marked. Also compares baseline versus trust-aware Random Forest, Decision Tree and Gradient Boosting results as dumbbell charts.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: research results for a trust-aware IDS, read like a journal figure
+   IDEA a scientific plate: one large annotated figure, callouts, a narrow controls column
+   PICTURE dot strip of 14 devices on a zoomed trust axis with a live threshold line
+   COLOUR white / night ink; prussian for trusted marks, carmine for flagged and compromised
+   TYPE Literata 600 display + Literata text
+   LAYOUT laptop: figure left, controls right; phone: title, figure, controls */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1217);--ink:light-dark(#10131a,#e8eaef);--mute:light-dark(#5b6170,#9aa1b0);--rule:light-dark(#e3e5ea,#262b35);--panel:light-dark(#f6f7f9,#161a22);--pr:light-dark(#0b4f8a,#5aa2e6);--cr:light-dark(#c1121f,#ff5a63);--c1:light-dark(#257de0,#338ced);--c2:light-dark(#f47230,#e76624);--c3:light-dark(#00b894,#00a888);--c4:light-dark(#f2a600,#d28e05)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Literata,Georgia,serif;overflow-x:clip}
+.band{padding-block:clamp(24px,3.5vw,52px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(30px,4vw,46px);line-height:1.08;letter-spacing:-.02em;font-weight:600;margin:0 0 10px;text-wrap:balance;max-width:24ch}
+h2{font-size:22px;line-height:1.2;font-weight:600;margin:0 0 6px;text-wrap:balance}
+p{margin:0 0 12px;max-width:68ch}
+.lede{color:var(--mute);font-size:17px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5em,1fr));gap:0;border-top:1px solid var(--ink);border-bottom:1px solid var(--rule);margin:22px 0 26px}
+.kpi{padding:12px 14px 12px 0}
+.kpi b{display:block;font-size:clamp(26px,3vw,34px);font-weight:600;line-height:1.1;white-space:nowrap;font-variant-numeric:tabular-nums}
+.kpi span{color:var(--mute);font-size:14px}
+.bad{color:var(--cr)}
+.main{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:clamp(20px,3vw,44px);align-items:start}
+.fighead{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 20px;align-items:baseline;margin-bottom:8px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px;color:var(--mute)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:middle}
+.rows{position:relative}
+.row{display:grid;grid-template-columns:7.8em minmax(0,1fr) 3.6em 4.6em;align-items:center;gap:10px;height:34px;cursor:pointer;border-radius:4px;padding-inline:4px;font-variant-numeric:tabular-nums}
+.row:hover,.row.sel{background:var(--panel)}
+.row:focus-visible{outline:2px solid var(--pr);outline-offset:1px}
+.ip{font-size:14px;white-space:nowrap}
+.ip small{color:var(--mute)}
+.row.comp .ip{color:var(--cr);font-weight:600}
+.trk{position:relative;height:100%}
+.trk::before{content:"";position:absolute;left:0;right:0;top:50%;border-top:1px dotted var(--rule)}
+.th{position:absolute;top:0;bottom:0;width:0;border-left:2px solid var(--cr);opacity:.55}
+.dot{position:absolute;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:var(--pr);box-shadow:0 0 0 2px var(--bg);transition:left .45s cubic-bezier(.3,.7,.2,1)}
+.row.flag .dot{background:var(--cr)}
+.row.comp .dot{outline:2px solid var(--cr);outline-offset:2px}
+.val,.att{text-align:right;font-size:14px;white-space:nowrap}
+.att{color:var(--mute)}
+.axis{position:relative;height:30px;margin-left:calc(7.8em + 14px);margin-right:calc(8.2em + 24px);border-top:1px solid var(--ink);color:var(--mute)}
+.axis span{position:absolute;top:4px;font-size:13px;transform:translateX(-50%);white-space:nowrap}
+.axcap{font-size:13px;color:var(--mute);text-align:center;margin:0 0 4px}
+.note{font-size:14px;color:var(--mute);margin-top:10px}
+aside{background:var(--panel);border:1px solid var(--rule);border-radius:8px;padding:18px}
+aside h3{font-size:16px;margin:0 0 8px;font-weight:600}
+aside section+section{margin-top:18px;padding-top:16px;border-top:1px solid var(--rule)}
+.presets{display:flex;flex-wrap:wrap;gap:6px}
+button{font:inherit;font-size:14px;min-height:36px;padding:4px 10px;border:1px solid var(--rule);border-radius:6px;background:var(--bg);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--mute)}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--pr);outline-offset:2px}
+.ctl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;margin-top:10px;font-size:14px}
+.ctl label i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px}
+.ctl output{font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--mute)}
+.ctl input{grid-column:1/-1;width:100%;height:28px;accent-color:var(--pr);margin:0}
+.eff{display:flex;height:10px;border-radius:5px;overflow:hidden;gap:2px;margin-top:12px}
+.eff div{height:100%;transition:flex-basis .3s}
+.lower{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,44px);border-top:1px solid var(--rule)}
+.cmp{display:grid;grid-template-columns:9.5em minmax(0,1fr) 4em 4em;gap:10px;align-items:center;font-size:14px;margin-top:8px;font-variant-numeric:tabular-nums}
+.cmp .bar{height:12px;background:var(--panel);border-radius:6px;position:relative;overflow:hidden}
+.cmp .bar div{height:100%;border-radius:0 4px 4px 0}
+.cmp span{text-align:right;white-space:nowrap}
+.seg{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 6px}
+.db{display:grid;grid-template-columns:9.5em minmax(0,1fr) 5.5em;gap:10px;align-items:center;height:40px;font-size:14px;font-variant-numeric:tabular-nums}
+.db .trk::before{border-top-style:solid}
+.db .ln{position:absolute;top:50%;height:3px;margin-top:-1.5px;background:var(--pr);opacity:.35}
+.db .b0,.db .b1{position:absolute;top:50%;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;box-shadow:0 0 0 2px var(--bg)}
+.db .b0{background:var(--mute)}.db .b1{background:var(--pr)}
+.db span{text-align:right;white-space:nowrap}
+.up{color:var(--pr)}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{padding:6px 8px;border-bottom:1px solid var(--rule);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+.scroll{overflow-x:auto}
+details{margin-top:24px}
+summary{cursor:pointer;font-weight:600;min-height:32px}
+@media(max-width:900px){.main{grid-template-columns:minmax(0,1fr)}.lower{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.row{grid-template-columns:6.4em minmax(0,1fr) 3.2em;gap:6px}.att{display:none}.axis{margin-left:calc(6.4em + 10px);margin-right:calc(3.2em + 10px)}.ip small{display:none}.cmp,.db{grid-template-columns:7em minmax(0,1fr) 4.6em}.cmp span:last-child{display:none}table{font-size:13px}th,td{padding:6px 4px}}
+@media(prefers-reduced-motion:reduce){.dot,.eff div{transition:none}}
+</style>
+</head>
+<body>
+<div class="band"><div class="wrap">
+<h1 id="title">Trust score ranks all four compromised devices lowest</h1>
+<p class="lede">Each device's score combines four behaviour measures. Change their weights and the network context, then move the threshold to see which devices get flagged. Scores are recomputed here from the per-device components in <code>features_with_trust_scores.csv</code>.</p>
+<div class="kpis" id="kpis"></div>
+
+<div class="main">
+<div>
+<div class="fighead"><h2>Device trust, lowest first</h2>
+<div class="legend"><span><i style="background:var(--pr)"></i>Above threshold</span><span><i style="background:var(--cr)"></i>Flagged</span><span><i style="background:transparent;outline:2px solid var(--cr);outline-offset:1px"></i>Known compromised</span></div></div>
+<div class="rows" id="rows" role="list"></div>
+<div class="axis" id="axis"></div>
+<p class="axcap">Trust score (axis zoomed to the data)</p>
+<p class="note">Right-hand column is the share of that device's packets labelled attack. Select a device to see its breakdown below.</p>
+</div>
+
+<aside aria-label="Controls">
+<section>
+<h3>Weight preset</h3>
+<div class="presets" id="presets"></div>
+<div id="wctl"></div>
+</section>
+<section>
+<h3>Adaptive context</h3>
+<p class="note" style="margin:0">Applies the notebook's <code>AdaptiveTrustWeightOptimizer</code> to the weights above.</p>
+<div id="cctl"></div>
+<div class="eff" id="eff" title="Effective weights after adaptation"></div>
+<p class="note" id="effTxt" style="margin-top:6px"></p>
+</section>
+<section>
+<h3>Flagging threshold</h3>
+<div class="ctl"><label for="th">Flag devices below</label><output id="thOut"></output><input id="th" type="range" min="0.60" max="0.80" step="0.001" value="0.700"></div>
+<button id="reset" style="margin-top:14px">Reset all</button>
+</section>
+</aside>
+</div>
+</div></div>
+
+<div class="band"><div class="wrap lower">
+<div>
+<h2 id="selTitle">Breakdown</h2>
+<p class="note" id="selNote"></p>
+<div id="breakdown"></div>
+</div>
+<div>
+<h2>Adding trust_score improves every model</h2>
+<p class="note">Held-out test set. Grey dot is the baseline (7 features); blue is trust-aware (8 features).</p>
+<div class="seg" id="metricSeg"></div>
+<div id="dumb"></div>
+<p class="note" id="dbNote"></p>
+</div>
+</div>
+<div class="wrap">
+<details><summary>All device components as a table</summary><div class="scroll"><table id="tbl"></table></div></details>
+<p class="note" id="src"></p>
+</div></div>
+
+<script>
+{
+//<data> (replaced by the dashboard cell in 003-Trust-Score-Integration.ipynb)
+const D=[{"ip":"192.168.1.100","n":339,"attack":0.6962,"psr":0.89971,"bc":0.53895,"pc":0.65981,"ts":0.62176},{"ip":"192.168.1.101","n":212,"attack":0.3774,"psr":0.91863,"bc":0.542,"pc":0.76743,"ts":0.64988},{"ip":"192.168.1.102","n":486,"attack":0.3992,"psr":0.92644,"bc":0.53343,"pc":0.78611,"ts":0.65223},{"ip":"192.168.1.103","n":431,"attack":0.3155,"psr":0.9391,"bc":0.55354,"pc":0.7794,"ts":0.71311},{"ip":"192.168.1.104","n":233,"attack":0.3605,"psr":0.94635,"bc":0.54925,"pc":0.78696,"ts":0.6776},{"ip":"192.168.1.105","n":97,"attack":0.3814,"psr":0.91753,"bc":0.55116,"pc":0.73762,"ts":0.69199},{"ip":"192.168.1.106","n":213,"attack":0.7371,"psr":0.89906,"bc":0.55827,"pc":0.66935,"ts":0.58782},{"ip":"192.168.1.107","n":445,"attack":0.3685,"psr":0.93876,"bc":0.54584,"pc":0.80045,"ts":0.6324},{"ip":"192.168.1.108","n":521,"attack":0.7159,"psr":0.87908,"bc":0.54548,"pc":0.67316,"ts":0.60889},{"ip":"192.168.1.109","n":215,"attack":0.6419,"psr":0.88721,"bc":0.54649,"pc":0.71659,"ts":0.63973},{"ip":"192.168.1.110","n":37,"attack":0.2432,"psr":0.9527,"bc":0.56554,"pc":0.76369,"ts":0.59777},{"ip":"192.168.1.111","n":79,"attack":0.4177,"psr":0.93671,"bc":0.52166,"pc":0.78723,"ts":0.58771},{"ip":"192.168.1.112","n":474,"attack":0.3671,"psr":0.9346,"bc":0.54041,"pc":0.80563,"ts":0.58733},{"ip":"192.168.1.113","n":218,"attack":0.4128,"psr":0.93005,"bc":0.54157,"pc":0.78311,"ts":0.62982}];
+const COMP=new Set(["192.168.1.100","192.168.1.106","192.168.1.108","192.168.1.109"]);
+const MET={"Random Forest":{Accuracy:[.93625,.9475],F1:[.93368,.945596],Precision:[.925258,.933504],Recall:[.942257,.958005]},"Decision Tree":{Accuracy:[.9225,.9275],F1:[.918848,.925065],Precision:[.916449,.910941],Recall:[.92126,.939633]},"Gradient Boosting":{Accuracy:[.93625,.95125],F1:[.934194,.949416],Precision:[.918782,.938462],Recall:[.950131,.96063]}};
+const W0=[30,35,20,15];
+const SRC="BALANCED_RESEARCH scenario, 4,000 packets, 14 devices";
+//</data>
+const K=[{k:"psr",name:"Packet success rate",c:"var(--c1)"},{k:"bc",name:"Behaviour consistency",c:"var(--c2)"},{k:"pc",name:"Protocol compliance",c:"var(--c3)"},{k:"ts",name:"Temporal stability",c:"var(--c4)"}];
+const PRE={"Balanced":[30,35,20,15],"PSR heavy":[50,25,15,10],"Consistency heavy":[20,50,15,15],"Compliance first":[15,20,50,15],"Custom":[25,30,30,15]};
+const CTX=[{k:"ad",name:"Attack density",v:0},{k:"en",name:"Node energy",v:100},{k:"pl",name:"Packet loss",v:0},{k:"mo",name:"Mobility",v:0}];
+const S={w:[...W0],ctx:CTX.map(c=>c.v),th:0.700,sel:"192.168.1.108",metric:"Accuracy"};
+const $=id=>document.getElementById(id);
+const f3=v=>v.toFixed(3),pct=v=>Math.round(v*100)+"%";
+const norm=a=>{const t=a.reduce((x,y)=>x+Math.max(y,0),0);return t>0?a.map(x=>Math.max(x,0)/t):a.map(()=>1/a.length)};
+function effW(){const b=norm(S.w);const[ad,en,pl,mo]=S.ctx.map(v=>v/100);const ep=1-en;
+return norm([b[0]*(1+.40*pl+.15*ep),b[1]*(1+.30*mo+.20*ad),b[2]*(1+.35*ad+.10*pl),b[3]*(1+.30*ep-.15*mo)])}
+function scored(){const w=effW();return D.map(d=>({...d,t:K.reduce((s,c,i)=>s+w[i]*d[c.k],0)})).sort((a,b)=>a.t-b.t)}
+
+$("presets").innerHTML=Object.keys(PRE).map(n=>`<button data-p="${n}">${n}</button>`).join("");
+$("wctl").innerHTML=K.map((c,i)=>`<div class="ctl"><label for="w${i}"><i style="background:${c.c}"></i>${c.name}</label><output id="wo${i}"></output><input id="w${i}" type="range" min="0" max="100" step="1"></div>`).join("");
+$("cctl").innerHTML=CTX.map((c,i)=>`<div class="ctl"><label for="c${i}">${c.name}</label><output id="co${i}"></output><input id="c${i}" type="range" min="0" max="100" step="1"></div>`).join("");
+$("metricSeg").innerHTML=["Accuracy","F1","Precision","Recall"].map(m=>`<button data-m="${m}">${m}</button>`).join("");
+
+function render(){
+  const R=scored(),w=effW(),bw=norm(S.w);
+  const lo=Math.floor((R[0].t-.008)*100)/100,hi=Math.ceil((R[R.length-1].t+.008)*100)/100;
+  const x=v=>Math.max(0,Math.min(100,(v-lo)/(hi-lo)*100));
+  const thx=x(S.th),thIn=S.th>=lo&&S.th<=hi;
+  $("rows").innerHTML=R.map(d=>{const fl=d.t<S.th,cp=COMP.has(d.ip);
+    return `<div class="row${fl?" flag":""}${cp?" comp":""}${d.ip===S.sel?" sel":""}" role="listitem" tabindex="0" data-ip="${d.ip}" title="${d.ip}: trust ${f3(d.t)}, ${d.n} packets, ${pct(d.attack)} attack${cp?", known compromised":""}">
+    <span class="ip"><small>192.168.1.</small>${d.ip.split(".")[3]}</span>
+    <div class="trk">${thIn?`<b class="th" style="left:${thx}%"></b>`:""}<i class="dot" style="left:${x(d.t)}%"></i></div>
+    <span class="val">${f3(d.t)}</span><span class="att">${pct(d.attack)}</span></div>`}).join("");
+  const ticks=[];for(let v=lo;v<=hi+1e-9;v+=.01)ticks.push(v);
+  const step=ticks.length>8?2:1;
+  $("axis").innerHTML=ticks.filter((_,i)=>i%step===0).map(v=>`<span style="left:${x(v)}%">${v.toFixed(2)}</span>`).join("");
+  // KPIs
+  const flagged=R.filter(d=>d.t<S.th),caught=flagged.filter(d=>COMP.has(d.ip)).length,fp=flagged.length-caught;
+  const maxC=Math.max(...R.filter(d=>COMP.has(d.ip)).map(d=>d.t)),minN=Math.min(...R.filter(d=>!COMP.has(d.ip)).map(d=>d.t));
+  const gap=minN-maxC,nc=COMP.size,above=nc-R.slice(0,nc).filter(d=>COMP.has(d.ip)).length,best=Object.entries(MET).sort((a,b)=>b[1].Accuracy[1]-a[1].Accuracy[1])[0];
+  $("kpis").innerHTML=[
+    [`${flagged.length}`,`devices flagged of ${D.length}`,""],
+    [`${caught} / ${COMP.size}`,"compromised devices caught",caught<COMP.size?"bad":""],
+    [`${fp}`,"normal devices falsely flagged",fp?"bad":""],
+    [`${gap>=0?"+":""}${f3(gap)}`,"gap: lowest normal minus highest compromised",gap<0?"bad":""],
+    [(best[1].Accuracy[1]*100).toFixed(1)+"%",`best accuracy with trust (${best[0]})`,""]
+  ].map(([b,s,c])=>`<div class="kpi"><b class="${c}">${b}</b><span>${s}</span></div>`).join("");
+  $("title").textContent=!above?`Trust score ranks all ${nc} compromised devices lowest`:`With these weights, ${above} compromised device${above===1?"":"s"} rank${above===1?"s":""} above a normal one`;
+  // controls
+  K.forEach((c,i)=>{$("w"+i).value=S.w[i];$("wo"+i).textContent=pct(bw[i])});
+  CTX.forEach((c,i)=>{$("c"+i).value=S.ctx[i];$("co"+i).textContent=S.ctx[i]+"%"});
+  $("th").value=S.th;$("thOut").textContent=f3(S.th);
+  document.querySelectorAll("[data-p]").forEach(b=>b.setAttribute("aria-pressed",PRE[b.dataset.p].every((v,i)=>v===S.w[i])));
+  document.querySelectorAll("[data-m]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.m===S.metric));
+  $("eff").innerHTML=K.map((c,i)=>`<div style="flex-basis:${w[i]*100}%;background:${c.c}"></div>`).join("");
+  $("effTxt").textContent="Effective: "+K.map((c,i)=>c.k.toUpperCase()+" "+pct(w[i])).join(", ");
+  // breakdown
+  const d=R.find(r=>r.ip===S.sel);
+  $("selTitle").textContent=`Breakdown for ${d.ip}`;
+  $("selNote").textContent=`${COMP.has(d.ip)?"Known compromised. ":""}${d.n} packets, ${pct(d.attack)} attack. Trust ${f3(d.t)} is the sum of each weight times its component.`;
+  $("breakdown").innerHTML=`<div class="cmp" style="color:var(--mute)"><span style="text-align:left">Component</span><span style="text-align:left">Score (0 to 1)</span><span>Score</span><span>× weight</span></div>`+
+    K.map((c,i)=>`<div class="cmp"><span style="text-align:left">${c.name}</span><div class="bar"><div style="width:${d[c.k]*100}%;background:${c.c}"></div></div><span>${f3(d[c.k])}</span><span>${f3(d[c.k]*w[i])}</span></div>`).join("")+
+    `<div class="cmp" style="border-top:1px solid var(--rule);padding-top:6px"><b style="text-align:left">Trust score</b><span></span><b style="text-align:right">${f3(d.t)}</b><span></span></div>`;
+  // dumbbells
+  const vals=Object.values(MET).flatMap(m=>m[S.metric]);
+  const dl=Math.floor((Math.min(...vals)-.005)*100)/100,dh=Math.ceil((Math.max(...vals)+.005)*100)/100,dx=v=>(v-dl)/(dh-dl)*100;
+  $("dumb").innerHTML=Object.entries(MET).map(([n,m])=>{const[a,b]=m[S.metric],dlt=b-a;
+    return `<div class="db" title="${n} ${S.metric}: ${(a*100).toFixed(2)}% to ${(b*100).toFixed(2)}%"><span style="text-align:left">${n}</span><div class="trk"><i class="ln" style="left:${Math.min(dx(a),dx(b))}%;width:${Math.abs(dx(b)-dx(a))}%"></i><i class="b0" style="left:${dx(a)}%"></i><i class="b1" style="left:${dx(b)}%"></i></div><span class="${dlt<0?"bad":"up"}">${dlt>=0?"+":""}${(dlt*100).toFixed(2)} pt</span></div>`}).join("")+
+    `<div class="db" style="height:24px;color:var(--mute);font-size:13px"><span></span><div style="display:flex;justify-content:space-between"><span>${(dl*100).toFixed(0)}%</span><span>${(dh*100).toFixed(0)}%</span></div><span></span></div>`;
+  const neg=Object.entries(MET).filter(([,m])=>m[S.metric][1]<m[S.metric][0]).map(([n])=>n);
+  $("dbNote").textContent=neg.length?`${neg.join(", ")} loses a little ${S.metric.toLowerCase()} with trust_score, but gains recall.`:`All three models improve ${S.metric==="F1"?"F1":S.metric.toLowerCase()}; Gradient Boosting gains most.`;
+  // table
+  $("tbl").innerHTML=`<thead><tr><th>Device</th><th>Packets</th><th>Attack</th>${K.map(c=>`<th>${c.k.toUpperCase()}</th>`).join("")}<th>Trust</th></tr></thead><tbody>`+
+    R.map(d=>`<tr><td>${d.ip}${COMP.has(d.ip)?" (compromised)":""}</td><td>${d.n}</td><td>${pct(d.attack)}</td>${K.map(c=>`<td>${f3(d[c.k])}</td>`).join("")}<td>${f3(d.t)}</td></tr>`).join("")+"</tbody>";
+}
+
+document.addEventListener("input",e=>{const id=e.target.id;
+  if(/^w\d$/.test(id))S.w[+id[1]]=+e.target.value;
+  else if(/^c\d$/.test(id))S.ctx[+id[1]]=+e.target.value;
+  else if(id==="th")S.th=+e.target.value;else return;render()});
+document.addEventListener("click",e=>{const p=e.target.closest("[data-p]"),m=e.target.closest("[data-m]"),r=e.target.closest(".row");
+  if(p)S.w=[...PRE[p.dataset.p]];else if(m)S.metric=m.dataset.m;else if(r)S.sel=r.dataset.ip;
+  else if(e.target.id==="reset"){S.w=[...W0];S.ctx=CTX.map(c=>c.v);S.th=.7}else return;render()});
+document.addEventListener("keydown",e=>{const r=e.target.closest&&e.target.closest(".row");if(r&&(e.key==="Enter"||e.key===" ")){e.preventDefault();S.sel=r.dataset.ip;render();const n=document.querySelector(`.row[data-ip="${S.sel}"]`);n&&n.focus()}});
+$("src").textContent="Data: synthetic "+SRC+", "+COMP.size+" compromised, from 003-Trust-Score-Integration.ipynb. Model metrics are the notebook's test-set results.";
+render();
+}
+</script>
+</body>
+</html>
